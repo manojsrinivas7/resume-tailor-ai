@@ -1,0 +1,1202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resume Tailor AI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- PDF.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <!-- Mammoth.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- html2pdf.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script>
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    <style>
+        * { font-family: 'Inter', sans-serif; }
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { background: #0f172a; }
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+        .ring-container { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+        .ring-svg { transform: rotate(-90deg); }
+        .ring-text { position: absolute; text-align: center; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+        .animate-fade-in { animation: fadeIn 0.4s ease forwards; }
+        .spinner { animation: spin 1s linear infinite; }
+        .glow-green { box-shadow: 0 0 20px rgba(34,197,94,0.3); }
+        .glow-orange { box-shadow: 0 0 20px rgba(249,115,22,0.3); }
+        .glow-red { box-shadow: 0 0 20px rgba(239,68,68,0.3); }
+        .score-bar { transition: width 1.2s cubic-bezier(0.4,0,0.2,1); }
+        .glass { background: rgba(255,255,255,0.03); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.08); }
+        .custom-scroll::-webkit-scrollbar { width: 6px; }
+        .custom-scroll::-webkit-scrollbar-track { background: #1e1e2e; }
+        .custom-scroll::-webkit-scrollbar-thumb { background: #4b4b63; border-radius: 4px; }
+        .circle-progress { transition: stroke-dashoffset 1s ease-out; }
+        .btn-gradient { background: linear-gradient(135deg,#6366f1,#8b5cf6); transition: all 0.3s ease; }
+        .btn-gradient:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(99,102,241,0.4); }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen text-gray-800 font-sans">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect, useCallback } = React;
+
+        // ── Provider config ───────────────────────────────────────────────────
+        const PROVIDERS = {
+            groq:     { label: 'Groq (Free)', color: '#f97316', badge: '14.4k/day free' },
+            gemini:   { label: 'Gemini Flash', color: '#22c55e', badge: '1500/day free' },
+            deepseek: { label: 'DeepSeek', color: '#6366f1', badge: 'Ultra cheap' },
+        };
+        const KEYS = {
+            groq:     '', // ENTER YOUR GROQ API KEY HERE (Locally only!)
+            gemini:   '', // ENTER YOUR GEMINI API KEY HERE
+            deepseek: '', // ENTER YOUR DEEPSEEK API KEY HERE
+        };
+
+        // ── AI Settings Popover ───────────────────────────────────────────────
+        const AISettings = ({ provider, onSwitch }) => {
+            const [open, setOpen] = useState(false);
+            const ref = useRef();
+            useEffect(() => {
+                const h = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+                document.addEventListener('mousedown', h);
+                return () => document.removeEventListener('mousedown', h);
+            }, []);
+            return (
+                <div ref={ref} className="relative">
+                    <button onClick={() => setOpen(v => !v)}
+                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border bg-green-50 text-green-700 border-green-200 hover:bg-green-100">
+                        <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" /></svg>
+                        {PROVIDERS[provider].label} ✓
+                    </button>
+                    {open && (
+                        <div className="absolute right-0 top-10 z-50 w-72 rounded-xl shadow-2xl border border-slate-700 p-5" style={{background:'#111827'}}>
+                            <p className="text-sm font-bold text-white mb-1">Switch AI Provider</p>
+                            <p className="text-xs text-slate-400 mb-4">All providers are pre-configured and ready to use.</p>
+                            <div className="grid grid-cols-1 gap-2">
+                                {Object.entries(PROVIDERS).map(([key, p]) => (
+                                    <button key={key} onClick={() => { onSwitch(key); setOpen(false); }}
+                                        className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-semibold border transition-all ${provider===key ? 'border-indigo-500 bg-indigo-500/20 text-white' : 'border-slate-700 text-slate-400 hover:border-slate-500 hover:text-white'}`}>
+                                        <span>{p.label}</span>
+                                        <span className="opacity-60">{p.badge}</span>
+                                        {provider===key && <span className="text-green-400 ml-1">✓</span>}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        };
+
+        const ProgressBar = ({ label, score }) => {
+            let colorClass = 'bg-green-500';
+            if (score < 50) colorClass = 'bg-red-500';
+            else if (score <= 75) colorClass = 'bg-orange-500';
+
+            return (
+                <div>
+                    <div className="flex justify-between text-sm mb-1">
+                        <span className="font-medium text-gray-600">{label}</span>
+                        <span className="font-bold text-gray-800">{score}/100</span>
+                    </div>
+                    <div className="w-full bg-gray-200 rounded-full h-2">
+                        <div className={`${colorClass} h-2 rounded-full transition-all duration-1000 ease-out`} style={{ width: `${score}%` }}></div>
+                    </div>
+                </div>
+            );
+        };
+
+        const CircularProgress = ({ score, size = 120, strokeWidth = 10 }) => {
+            const radius = (size - strokeWidth) / 2;
+            const circumference = radius * 2 * Math.PI;
+            const offset = circumference - (score / 100) * circumference;
+
+            const getScoreColor = (score) => {
+                if (score < 50) return 'text-red-500';
+                if (score <= 75) return 'text-orange-500';
+                return 'text-green-500';
+            };
+            const getStrokeColor = (score) => {
+                if (score < 50) return '#ef4444';
+                if (score <= 75) return '#f97316';
+                return '#22c55e';
+            };
+
+            return (
+                <div className="relative flex items-center justify-center" style={{ width: size, height: size }}>
+                    <svg width={size} height={size} className="transform -rotate-90 drop-shadow-sm">
+                        <circle
+                            cx={size / 2}
+                            cy={size / 2}
+                            r={radius}
+                            stroke="#e5e7eb"
+                            strokeWidth={strokeWidth}
+                            fill="transparent"
+                        />
+                        <circle
+                            cx={size / 2}
+                            cy={size / 2}
+                            r={radius}
+                            stroke={getStrokeColor(score)}
+                            strokeWidth={strokeWidth}
+                            fill="transparent"
+                            strokeDasharray={circumference}
+                            strokeDashoffset={offset}
+                            strokeLinecap="round"
+                            className="circle-progress"
+                        />
+                    </svg>
+                    <span className={`absolute text-2xl font-bold ${getScoreColor(score)}`}>
+                        {score}
+                    </span>
+                </div>
+            );
+        };
+
+        // ── Score Ring ──────────────────────────────────────────────────────
+        const ScoreRing = ({ score, label }) => {
+            const r = 60, cx = 70, cy = 70;
+            const circ = 2 * Math.PI * r;
+            const [disp, setDisp] = useState(0);
+            const offset = circ - (disp / 100) * circ;
+            const color = score >= 76 ? '#22c55e' : score >= 50 ? '#f97316' : '#ef4444';
+            const glow = score >= 76 ? 'glow-green' : score >= 50 ? 'glow-orange' : 'glow-red';
+            const lbl = score >= 76 ? 'Excellent' : score >= 50 ? 'Good' : 'Needs Work';
+            useEffect(() => {
+                let s = 0;
+                const step = () => { s += 2; if (s <= score) { setDisp(s); requestAnimationFrame(step); } else setDisp(score); };
+                requestAnimationFrame(step);
+            }, [score]);
+            return (
+                <div className={`ring-container rounded-full ${glow}`} style={{width:140,height:140}}>
+                    <svg className="ring-svg" width="140" height="140">
+                        <circle cx={cx} cy={cy} r={r} fill="none" stroke="#1e293b" strokeWidth="10" />
+                        <circle cx={cx} cy={cy} r={r} fill="none" stroke={color} strokeWidth="10"
+                            strokeDasharray={circ} strokeDashoffset={offset} strokeLinecap="round"
+                            style={{transition:'stroke-dashoffset 1.4s cubic-bezier(0.4,0,0.2,1)'}} />
+                    </svg>
+                    <div className="ring-text">
+                        <div className="text-3xl font-bold text-white">{disp}</div>
+                        <div className="text-xs font-medium" style={{color}}>{lbl}</div>
+                        {label && <div className="text-xs text-slate-400">{label}</div>}
+                    </div>
+                </div>
+            );
+        };
+
+        // ── Score Bar ───────────────────────────────────────────────────────
+        const ScoreBar = ({ label, value }) => {
+            const [w, setW] = useState(0);
+            const color = value >= 76 ? '#22c55e' : value >= 50 ? '#f97316' : '#ef4444';
+            useEffect(() => { setTimeout(() => setW(value), 100); }, [value]);
+            return (
+                <div className="mb-4">
+                    <div className="flex justify-between mb-1">
+                        <span className="text-sm text-slate-300">{label}</span>
+                        <span className="text-sm font-semibold" style={{color}}>{value}%</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-700/60">
+                        <div className="score-bar h-2 rounded-full" style={{width:`${w}%`,background:`linear-gradient(90deg,${color}88,${color})`}} />
+                    </div>
+                </div>
+            );
+        };
+
+        // ── Pill ────────────────────────────────────────────────────────────
+        const Pill = ({ word, type, onClick }) => {
+            const s = type === 'missing' ? 'bg-red-500/15 text-red-400 border-red-500/30 hover:bg-red-500/30 cursor-pointer' : 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30';
+            return <span onClick={type === 'missing' ? () => onClick(word) : undefined} title={type === 'missing' ? 'Click to add to resume' : ''} className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium border ${s} m-1 transition-colors`}>{type==='missing'?'✕':'+'} {word}</span>;
+        };
+
+        // ── Multi-provider AI call ─────────────────────────────────────────────
+        async function callAI(provider, apiKey, systemPrompt, userMsg) {
+            let response;
+            if (provider === 'groq') {
+                response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: 'llama-3.3-70b-versatile', temperature: 0.3,
+                        response_format: { type: 'json_object' },
+                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userMsg }] })
+                });
+                if (!response.ok) { const e = await response.json().catch(()=>{}); throw new Error(e?.error?.message || `Groq error ${response.status}`); }
+                const d = await response.json();
+                return JSON.parse(d.choices[0].message.content);
+            } else if (provider === 'gemini') {
+                response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: systemPrompt + '\n\n' + userMsg }] }],
+                        generationConfig: { responseMimeType: 'application/json' } })
+                });
+                if (!response.ok) { const e = await response.json().catch(()=>{}); throw new Error(e?.error?.message || `Gemini error ${response.status}`); }
+                const d = await response.json();
+                const raw = d.candidates[0].content.parts[0].text.replace(/```json/g,'').replace(/```/g,'').trim();
+                return JSON.parse(raw);
+            } else if (provider === 'deepseek') {
+                response = await fetch('https://api.deepseek.com/chat/completions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: 'deepseek-chat', response_format: { type: 'json_object' },
+                        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userMsg }] })
+                });
+                if (!response.ok) { const e = await response.json().catch(()=>{}); throw new Error(e?.error?.message || `DeepSeek error ${response.status}`); }
+                const d = await response.json();
+                return JSON.parse(d.choices[0].message.content);
+            }
+            throw new Error('Unknown provider');
+        }
+
+        // ── Resume Templates ──────────────────────────────────────────────────
+        const isHdr = t => /^[A-Z][A-Z\s&\/\-]{3,}$/.test(t.trim()) && t.trim().length < 50;
+        // ── Template Modal ────────────────────────────────────────────────
+const TemplateModal = ({ resumeText, onClose, defaultName="Resume" }) => {
+  const [selected, setSelected] = useState('s1');
+  const [generating, setGenerating] = useState(false);
+
+  const download = async () => {
+    setGenerating(true);
+    const tmpl = TEMPLATES.find(t => t.id === selected);
+    const PAGE_H = 1056; const PAGE_W = 816;
+    let fs = 10.5, tempDiv = null;
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (tempDiv) document.body.removeChild(tempDiv);
+      tempDiv = document.createElement('div');
+      tempDiv.innerHTML = tmpl.getHTML(resumeText, fs);
+      tempDiv.style.cssText = `position:absolute;top:0;left:0;width:${PAGE_W}px;background:white;box-sizing:border-box;z-index:-9999;`;
+      document.body.appendChild(tempDiv);
+      await new Promise(r => setTimeout(r, 120));
+      const h = tempDiv.scrollHeight;
+      if (h <= PAGE_H || fs <= 6.5) break;
+      fs = Math.max(6.5, fs * (PAGE_H / h) * 0.96);
+    }
+
+    const opt = {
+      margin: 0,
+      filename: `${defaultName.replace(/\s+/g,'_')}_${tmpl.name.replace(/\s/g,'_')}.pdf`,
+      image: { type: 'jpeg', quality: 1.0 },
+      html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+      jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+    };
+
+    html2pdf().set(opt).from(tempDiv).save()
+      .then(() => {
+        document.body.removeChild(tempDiv);
+        setGenerating(false);
+        onClose();
+      })
+      .catch(err => {
+        console.error('PDF error:', err);
+        setGenerating(false);
+        alert('Failed to generate PDF.');
+      });
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[100] animate-fade-in p-4 overflow-y-auto">
+      <div className="bg-[#1e293b] w-full max-w-6xl rounded-2xl border border-slate-700 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div className="p-6 border-b border-slate-700 flex justify-between items-center bg-[#0f172a]">
+          <div>
+            <h2 className="text-xl font-bold text-white">Choose a Template</h2>
+            <p className="text-sm text-slate-400">Select a layout for your PDF export.</p>
+          </div>
+          <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors p-2 bg-slate-800 rounded-lg">✕</button>
+        </div>
+        <div className="p-6 overflow-y-auto flex-1 custom-scroll bg-[#0f172a]">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6">
+            {TEMPLATES.map(t => {
+              const isSel = selected === t.id;
+              return (
+                <div key={t.id} onClick={() => setSelected(t.id)} className={`relative group cursor-pointer transition-all ${isSel ? 'ring-2 ring-indigo-500 scale-105' : 'hover:scale-105 opacity-80 hover:opacity-100'}`}>
+                  <div className="aspect-[8.5/11] bg-white rounded-xl shadow-lg overflow-hidden border-2 border-transparent relative">
+                    <div style={{background: t.preview.header}} className="w-full h-[15%]"></div>
+                    <div className="p-4 flex flex-col gap-3 h-full">
+                      <div className="w-3/4 h-3 rounded" style={{background: t.preview.accent}}></div>
+                      <div className="w-1/2 h-2 rounded bg-slate-200"></div>
+                      <div style={{background: t.preview.line}} className="w-full h-px my-2"></div>
+                      <div className="w-full h-2 rounded bg-slate-100"></div>
+                      <div className="w-5/6 h-2 rounded bg-slate-100"></div>
+                      <div className="w-4/6 h-2 rounded bg-slate-100"></div>
+                    </div>
+                  </div>
+                  <div className="mt-4 text-center">
+                    <p className={`font-bold ${isSel ? 'text-indigo-400' : 'text-slate-300'}`}>{t.name}</p>
+                  </div>
+                  {isSel && <div className="absolute -top-3 -right-3 bg-indigo-500 text-white p-1.5 rounded-full shadow-lg">✓</div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+        <div className="p-6 border-t border-slate-700 bg-[#0f172a] flex justify-between items-center">
+          <p className="text-sm text-slate-400 hidden sm:block">AI will auto-scale the font to fit exactly 1 page.</p>
+          <button onClick={download} disabled={generating} className="btn-gradient text-white font-bold py-3 px-8 rounded-xl flex items-center gap-2">
+            {generating ? 'Saving PDF...' : `Download ${TEMPLATES.find(t=>t.id===selected).name}`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const TEMPLATES = [
+          {
+            id:'s1', name:'Style 1', desc:'Classic Serif · Centered Name · ATS Safe',
+            preview:{ header:'#111', accent:'#111', bg:'#fff', line:'#999' },
+            getHTML:(text,fs=10.5)=>{
+              const lines=text.split('\n'), name=lines[0]||'';
+              const cL=lines.slice(1,6).filter(l=>l.trim()&&(l.includes('@')||l.includes('|')||l.match(/\d{3}/)||l.toLowerCase().includes('linkedin')||l.includes('+')));
+              const bL=lines.slice(1).filter(l=>!cL.includes(l));
+              const pd=Math.round(fs*3.8);
+              return `<div style="font-family:'Times New Roman',Times,serif;font-size:${fs}pt;color:#111;padding:${pd}px;line-height:1.55;background:white"><div style="text-align:center;font-size:${fs*1.75}pt;font-weight:bold;letter-spacing:1px;margin-bottom:${Math.round(fs*0.25)}px">${name.toUpperCase()}</div><div style="text-align:center;font-size:${fs*0.88}pt;color:#333;margin-bottom:${Math.round(fs*0.6)}px">${cL.join(' | ')}</div>${bL.map(l=>{const t=l.trim();if(!t)return'<div style="margin:2px 0"></div>';if(isHdr(t))return'<div style="font-weight:bold;text-transform:uppercase;margin:'+Math.round(fs*1.1)+'px 0 '+Math.round(fs*0.3)+'px;padding-bottom:2px;border-bottom:1.5px solid #111">'+t+'</div>';return'<div style="margin:'+Math.round(fs*0.18)+'px 0">'+t+'</div>';}).join('')}</div>`;
+            }
+          }
+        ];
+
+const formatResumeAsHTML = (text) => {
+  const lines = text.split('\n');
+  return lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed) return '<div style="margin: 6px 0;"></div>';
+
+    // Full uppercase lines = section headers
+    if (trimmed === trimmed.toUpperCase() && trimmed.length > 2 && !/^\d/.test(trimmed)) {
+      return `<div style="font-weight: bold; font-size: 13px; text-transform: uppercase;
+               border-bottom: 1px solid black; margin-top: 14px; margin-bottom: 6px;
+               padding-bottom: 2px;">${trimmed}</div>`;
+    }
+
+    // Bullet points
+    if (trimmed.startsWith('•') || trimmed.startsWith('-')) {
+      return `<div style="margin-left: 16px; margin-bottom: 3px;">${trimmed}</div>`;
+    }
+
+    // Bold lines (project titles, degree names)
+    if (trimmed.startsWith('**') && trimmed.endsWith('**')) {
+      return `<div style="font-weight: bold; margin-bottom: 2px;">${trimmed.replace(/\*\*/g, '')}</div>`;
+    }
+
+    // Regular lines
+    return `<div style="margin-bottom: 3px;">${trimmed}</div>`;
+  }).join('');
+};
+
+                const TailorResume = ({ globalProvider, globalApiKey }) => {
+            const provider = globalProvider || 'groq';
+            const apiKey = globalApiKey || KEYS['groq'];
+            const [jd, setJd] = useState('');
+            const [file, setFile] = useState(null);
+            const [fileName, setFileName] = useState('');
+            const [loading, setLoading] = useState(false);
+            const [error, setError] = useState('');
+            const [result, setResult] = useState(null);
+            const [showTemplates, setShowTemplates] = useState(false);
+            const [isEditing, setIsEditing] = useState(false);
+
+            const handleFileChange = (e) => {
+                const selectedFile = e.target.files[0];
+                if (selectedFile) {
+                    const ext = selectedFile.name.split('.').pop().toLowerCase();
+                    if (ext !== 'pdf' && ext !== 'docx') {
+                        setError('Please upload a PDF or DOCX file.');
+                        setFile(null);
+                        setFileName('');
+                    } else {
+                        setError('');
+                        setFile(selectedFile);
+                        setFileName(selectedFile.name);
+                    }
+                }
+            };
+
+            const extractText = async (file) => {
+                const ext = file.name.split('.').pop().toLowerCase();
+                if (ext === 'pdf') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+                    let fullText = '';
+                    for (let i = 1; i <= pdf.numPages; i++) {
+                        const page = await pdf.getPage(i);
+                        const textContent = await page.getTextContent();
+                        fullText += textContent.items.map(s => s.str).join(' ') + '\n';
+                    }
+                    return fullText;
+                } else if (ext === 'docx') {
+                    const arrayBuffer = await file.arrayBuffer();
+                    const result = await mammoth.extractRawText({ arrayBuffer });
+                    return result.value;
+                }
+                return '';
+            };
+
+            const handleSubmit = async () => {
+                if (!jd.trim()) {
+                    setError('Please paste a Job Description.');
+                    return;
+                }
+                if (!file) {
+                    setError('Please upload a resume file.');
+                    return;
+                }
+                
+                setLoading(true);
+                setError('');
+                setResult(null); // Clear previous results
+                
+                try {
+                    const resumeText = await extractText(file);
+                    
+                    const prompt = `You are a professional resume coach and ATS optimization expert.
+
+You will receive:
+1. A Job Description
+2. A candidate's existing resume text
+
+Your job is to rewrite the resume to be tailored to the job description.
+
+Rules:
+- NEVER fabricate experience, skills, companies, or qualifications
+- Only reword, reorder, and reprioritize existing content
+- Use keywords and phrases from the job description naturally
+- Match the tone and structure of the original resume
+- Prioritize the most relevant experience for this specific role
+
+Return ONLY a valid raw JSON object — no markdown, no backticks, no explanation. Just the JSON.
+
+The JSON must have exactly these keys:
+{
+  "tailored_resume": "full rewritten resume as plain text",
+  "original_ats_score": <number 0–100 estimating the original resume's ATS fit>,
+  "new_ats_score": <number 0–100 for the tailored resume>,
+  "keyword_match": <number 0–100>,
+  "skills_coverage": <number 0–100>,
+  "formatting_score": <number 0–100>,
+  "section_completeness": <number 0–100>,
+  "missing_keywords": ["array", "of", "keywords", "from", "JD", "missing", "in", "original"],
+  "added_keywords": ["array", "of", "keywords", "you", "added", "in", "tailored", "version"]
+}
+
+Job Description:
+${jd}
+
+Original Resume:
+${resumeText}`;
+
+                    if (!apiKey) {
+                        setError('Please set your AI provider API key using the button in the top-right corner.');
+                        setLoading(false);
+                        return;
+                    }
+
+                    const systemPrompt = `You are a professional resume coach and ATS optimization expert. Return ONLY a valid JSON object with these exact keys: tailored_resume (full rewritten resume as plain text), original_ats_score (number 0-100), new_ats_score (number 0-100), keyword_match (number 0-100), skills_coverage (number 0-100), formatting_score (number 0-100), section_completeness (number 0-100), missing_keywords (array of strings), added_keywords (array of strings). Never fabricate experience. Only reword and reprioritize.
+
+For the tailored_resume text, you MUST follow this exact formatting style:
+- A blank line between every section
+- Section headers in ALL CAPS on their own line (e.g. PROFESSIONAL SUMMARY, EDUCATION)
+- Each bullet point on its own line starting with •
+- Use ** around text that should be bold (like project titles or degree names)
+- Do NOT use other markdown or HTML tags.`;
+                    const userMsg = `Job Description:\n${jd}\n\nOriginal Resume:\n${resumeText}`;
+
+                    const jsonResult = await callAI(provider, apiKey, systemPrompt, userMsg);
+                    setResult(jsonResult);
+                } catch (err) {
+                    console.error(err);
+                    setError(err.message || "Something went wrong. Please try again.");
+                }
+                
+                setLoading(false);
+            };
+
+            const downloadPDF = () => {
+              const element = document.getElementById("resume-output");
+              const opt = {
+                margin: [10, 10, 10, 10],
+                filename: "tailored-resume.pdf",
+                image: { type: "jpeg", quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true },
+                jsPDF: { unit: "mm", format: "a4", orientation: "portrait" }
+              };
+              html2pdf().set(opt).from(element).save();
+            };
+
+            return (
+                <div className="flex flex-col md:flex-row h-screen overflow-hidden" style={{background:'#0f172a'}}>
+                    {showTemplates && result && (
+                        <TemplateModal resumeText={result.tailored_resume} onClose={() => setShowTemplates(false)} />
+                    )}
+                    {/* Left Panel */}
+                    <div className="w-full md:w-[400px] text-white p-6 flex flex-col h-full overflow-y-auto custom-scroll shadow-xl z-10 flex-shrink-0" style={{background:'#111827',borderRight:'1px solid rgba(255,255,255,0.07)'}}>
+                        <div className="flex items-center mb-8">
+                            <svg className="w-8 h-8 text-blue-500 mr-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                            <h1 className="text-2xl font-bold tracking-tight">Resume Tailor AI</h1>
+                        </div>
+                        
+                        {error && (
+                            <div className="bg-red-500/20 border border-red-500 text-red-100 p-4 rounded-lg mb-6 text-sm flex items-start">
+                                <svg className="w-5 h-5 mr-2 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                <span>{error}</span>
+                            </div>
+                        )}
+
+                        <div className="mb-6 flex-grow flex flex-col">
+                            <label className="block text-sm font-semibold text-gray-300 mb-2">Job Description</label>
+                            <textarea 
+                                className="w-full flex-grow p-4 rounded-xl bg-[#2a2a3b] text-gray-100 border border-gray-700 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-none transition-all placeholder-gray-500 shadow-inner custom-scroll"
+                                placeholder="Paste the full job description here..."
+                                value={jd}
+                                onChange={(e) => setJd(e.target.value)}
+                            ></textarea>
+                        </div>
+
+                        <div className="mb-8">
+                            <label className="block text-sm font-semibold text-gray-300 mb-2">Original Resume</label>
+                            <label className={`flex flex-col items-center justify-center w-full h-32 border-2 border-dashed rounded-xl cursor-pointer transition-all ${fileName ? 'border-blue-500 bg-blue-500/10' : 'border-gray-600 bg-[#2a2a3b] hover:bg-[#34344a] hover:border-gray-500'}`}>
+                                <div className="flex flex-col items-center justify-center pt-5 pb-6 text-center px-4">
+                                    <svg className={`w-8 h-8 mb-3 ${fileName ? 'text-blue-400' : 'text-gray-400'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                                    {fileName ? (
+                                        <p className="text-sm font-medium text-blue-400 truncate w-full">{fileName}</p>
+                                    ) : (
+                                        <>
+                                            <p className="mb-1 text-sm text-gray-300"><span className="font-semibold text-white">Click to upload</span> or drag and drop</p>
+                                            <p className="text-xs text-gray-500">PDF or DOCX</p>
+                                        </>
+                                    )}
+                                </div>
+                                <input type="file" className="hidden" accept=".pdf,.docx" onChange={handleFileChange} />
+                            </label>
+                        </div>
+
+                        <button 
+                            onClick={handleSubmit}
+                            disabled={loading}
+                            className={`w-full font-bold py-4 px-4 rounded-xl transition duration-300 flex items-center justify-center shadow-lg ${loading ? 'bg-blue-600/50 cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-500 hover:shadow-blue-500/25'}`}
+                        >
+                            {loading ? (
+                                <>
+                                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                    Tailoring your resume...
+                                </>
+                            ) : (
+                                <>
+                                    Tailor My Resume
+                                    <svg className="w-5 h-5 ml-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                                </>
+                            )}
+                        </button>
+                    </div>
+
+                    {/* Right Panel */}
+                    <div className="flex-1 h-full overflow-y-auto p-4 md:p-8 relative" style={{background:'#0f172a'}}>
+                        {/* API Key button — top right */}
+                        <div className="absolute top-4 right-4 z-30">
+                            <AISettings provider={provider} onSwitch={(p) => { setProvider(p); setApiKey(KEYS[p]); }} />
+                        </div>
+
+                        {!result && !loading && (
+                            <div className="flex flex-col items-center justify-center min-h-full text-center px-8 py-20">
+                                <div className="w-20 h-20 rounded-2xl flex items-center justify-center mb-6" style={{background:'linear-gradient(135deg,rgba(99,102,241,0.2),rgba(139,92,246,0.2))',border:'1px solid rgba(99,102,241,0.3)'}}>
+                                    <span className="text-4xl">✦</span>
+                                </div>
+                                <h2 className="text-2xl font-bold text-white mb-3">Your tailored resume will appear here</h2>
+                                <p className="text-slate-400 max-w-md text-sm leading-relaxed">Paste a job description, upload your resume, and click <strong className="text-indigo-400">Tailor My Resume</strong>. Claude will optimize your resume for ATS systems and surface keyword gaps.</p>
+                                <div className="flex gap-4 mt-8 flex-wrap justify-center">
+                                    {['ATS Score','Keyword Analysis','Resume Rewrite','PDF Export'].map(f=><div key={f} className="glass rounded-xl px-4 py-3 text-xs text-slate-400 font-medium">{f}</div>)}
+                                </div>
+                            </div>
+                        )}
+                        
+                        {loading && (
+                            <div className="absolute inset-0 flex flex-col items-center justify-center z-20" style={{background:'#0f172a'}}>
+                                <div className="relative w-20 h-20 mb-6">
+                                    <div className="absolute inset-0 rounded-full border-4 border-indigo-500/20" />
+                                    <div className="absolute inset-0 rounded-full border-4 border-transparent border-t-indigo-500 spinner" />
+                                    <div className="absolute inset-2 rounded-full border-4 border-transparent border-t-purple-400 spinner" style={{animationDuration:'0.7s',animationDirection:'reverse'}} />
+                                </div>
+                                <p className="text-white font-semibold text-lg">Tailoring your resume…</p>
+                                <p className="text-slate-400 text-sm mt-1">Claude is analyzing and optimizing</p>
+                            </div>
+                        )}
+
+                        {result && !loading && (
+                            <div className="space-y-6 animate-fade-in pb-12 pt-12">
+                                {/* Score Ring Row */}
+                                <div className="grid gap-6" style={{gridTemplateColumns:'auto 1fr'}}>
+                                    <div className="glass rounded-2xl p-6 flex flex-col items-center justify-center gap-4">
+                                        {result.original_ats_score !== undefined && (
+                                            <div className="text-center">
+                                                <p className="text-xs text-slate-500 mb-2">Original</p>
+                                                <ScoreRing score={result.original_ats_score || 0} />
+                                            </div>
+                                        )}
+                                        <div className="text-center">
+                                            <p className="text-xs text-slate-500 mb-2">Tailored</p>
+                                            <ScoreRing score={result.new_ats_score || result.ats_score || 0} label="ATS Score" />
+                                        </div>
+                                    </div>
+                                    <div className="glass rounded-2xl p-6">
+                                        <h3 className="text-white font-semibold mb-5 flex items-center gap-2"><span className="w-1.5 h-5 rounded bg-indigo-500 inline-block" />Score Breakdown</h3>
+                                        <ScoreBar label="Keyword Match" value={result.keyword_match||0} />
+                                        <ScoreBar label="Skills Coverage" value={result.skills_coverage||0} />
+                                        <ScoreBar label="Formatting" value={result.formatting_score||0} />
+                                        <ScoreBar label="Section Completeness" value={result.section_completeness||0} />
+                                    </div>
+                                </div>
+
+                                {/* Keywords */}
+                                <div className="glass rounded-2xl p-6">
+                                    <h3 className="text-white font-semibold mb-4 flex items-center gap-2"><span className="w-1.5 h-5 rounded bg-purple-500 inline-block" />Keyword Analysis</h3>
+                                    <div className="grid grid-cols-2 gap-6">
+                                        <div>
+                                            <p className="text-xs font-semibold text-red-400 mb-2 uppercase tracking-wider">✕ Missing ({(result.missing_keywords||[]).length})</p>
+                                            <div className="flex flex-wrap">
+                                                {(result.missing_keywords||[]).length===0 ? <span className="text-slate-500 text-sm">None — great coverage!</span> : (result.missing_keywords||[]).map(w=><Pill key={w} word={w} type="missing" />)}
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <p className="text-xs font-semibold text-emerald-400 mb-2 uppercase tracking-wider">+ Added ({(result.added_keywords||[]).length})</p>
+                                            <div className="flex flex-wrap">
+                                                {(result.added_keywords||[]).length===0 ? <span className="text-slate-500 text-sm">No additions</span> : (result.added_keywords||[]).map(w=><Pill key={w} word={w} type="added" />)}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                {/* Tailored Resume */}
+                                <div className="glass rounded-2xl p-6">
+                                    <div className="flex items-center justify-between mb-4">
+                                        <h3 className="text-white font-semibold flex items-center gap-2"><span className="w-1.5 h-5 rounded bg-emerald-500 inline-block" />Tailored Resume</h3>
+                                        <div className="flex gap-2">
+                                            <button onClick={() => setIsEditing(!isEditing)} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white transition-all bg-slate-700 hover:bg-slate-600">{isEditing ? 'Done' : 'Edit'}</button>
+                                            <button onClick={downloadPDF} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white transition-all hover:scale-105" style={{background:'linear-gradient(135deg,#4f46e5,#7c3aed)'}}>🎨 Download PDF</button>
+                                        </div>
+                                    </div>
+                                    {isEditing ? (
+                                        <textarea id="resume-pdf-content"
+                                            className="w-full rounded-xl text-sm text-slate-200 resize-y focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                                            style={{background:'#1e293b',border:'1px solid rgba(255,255,255,0.08)',padding:'16px',lineHeight:1.7,fontFamily:'monospace',minHeight:'500px'}}
+                                            value={result.tailored_resume}
+                                            onChange={e=>setResult({...result,tailored_resume:e.target.value})}
+                                            spellCheck="false" />
+                                    ) : (
+                                        <div id="resume-output"
+                                            className="w-full"
+                                            style={{ fontFamily: "'Times New Roman', serif", fontSize: "12px", lineHeight: "1.6", padding: "40px", background: "white", color: "black" }}
+                                            dangerouslySetInnerHTML={{ __html: formatResumeAsHTML(result.tailored_resume) }}
+                                        />
+                                    )}
+                                    {isEditing && <p className="text-slate-500 text-xs mt-2">✏ Edit above before downloading.</p>}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        };
+
+// ── Auth Modal ───────────────────────────────────────────────────────────
+const AuthModal = ({ isOpen, onClose, type }) => {
+    if (!isOpen) return null;
+    return (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-[100] animate-fade-in p-4">
+            <div className="bg-[#1e293b] w-full max-w-md rounded-2xl border border-slate-700 shadow-2xl overflow-hidden">
+                <div className="p-6 border-b border-slate-700 flex justify-between items-center">
+                    <h2 className="text-xl font-bold text-white">{type === 'login' ? 'Welcome Back' : 'Create an Account'}</h2>
+                    <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors">
+                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                    </button>
+                </div>
+                <div className="p-6 space-y-4">
+                    <div>
+                        <label className="block text-sm font-medium text-slate-400 mb-1">Email Address</label>
+                        <input type="email" className="w-full bg-[#0f172a] border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all" placeholder="you@example.com" />
+                    </div>
+                    <div>
+                        <label className="block text-sm font-medium text-slate-400 mb-1">Password</label>
+                        <input type="password" className="w-full bg-[#0f172a] border border-slate-700 rounded-lg px-4 py-2.5 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all" placeholder="••••••••" />
+                    </div>
+                    <button className="w-full btn-gradient text-white font-semibold py-3 rounded-xl mt-2 shadow-lg shadow-indigo-500/20">
+                        {type === 'login' ? 'Sign In' : 'Sign Up'}
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// ── Global Header ────────────────────────────────────────────────────────
+const Header = ({ currentTab, setTab, provider, setProvider }) => {
+    const [authModal, setAuthModal] = useState({ isOpen: false, type: 'login' });
+    const navItems = [
+        { id: 'home', label: 'Home' },
+        { id: 'builder', label: 'Resume Builder' },
+        { id: 'coverletter', label: 'Cover Letter' },
+        { id: 'tailor', label: 'Tailor Resume' },
+    ];
+    
+    return (
+        <>
+            <header className="bg-[#0f172a]/90 backdrop-blur-md border-b border-slate-800 px-6 py-3 flex justify-between items-center sticky top-0 z-50">
+                <div className="flex items-center gap-8">
+                    <div className="flex items-center gap-3 cursor-pointer" onClick={() => setTab('home')}>
+                        <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20 text-white font-bold text-lg">JS</div>
+                        <h1 className="text-xl font-bold text-white tracking-tight">EsyJob<span className="text-indigo-400">.ai</span></h1>
+                    </div>
+                    <nav className="hidden md:flex items-center gap-1">
+                        {navItems.map(item => (
+                            <button key={item.id} onClick={() => setTab(item.id)}
+                                className={`px-4 py-2 rounded-lg text-sm font-medium transition-all ${currentTab === item.id ? 'bg-indigo-500/10 text-indigo-400' : 'text-slate-400 hover:text-white hover:bg-slate-800/50'}`}>
+                                {item.label}
+                            </button>
+                        ))}
+                    </nav>
+                </div>
+                <div className="flex items-center gap-4">
+                    <div className="hidden md:block">
+                        <AISettings provider={provider} onSwitch={setProvider} />
+                    </div>
+                    <div className="h-6 w-px bg-slate-700 hidden sm:block"></div>
+                    <button onClick={() => setAuthModal({ isOpen: true, type: 'login' })} className="text-sm font-medium text-slate-300 hover:text-white transition-colors">Log In</button>
+                    <button onClick={() => setAuthModal({ isOpen: true, type: 'signup' })} className="text-sm font-medium bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-1.5 rounded-lg shadow-lg shadow-indigo-500/20 transition-all">Sign Up</button>
+                </div>
+            </header>
+            <AuthModal isOpen={authModal.isOpen} type={authModal.type} onClose={() => setAuthModal({ isOpen: false, type: 'login' })} />
+        </>
+    );
+};
+
+// ── Home Page ────────────────────────────────────────────────────────────
+const Home = ({ setTab }) => (
+    <div className="max-w-6xl mx-auto px-6 py-20 text-center animate-fade-in">
+        <div className="inline-block bg-indigo-500/10 border border-indigo-500/20 rounded-full px-4 py-1.5 text-indigo-400 text-sm font-semibold mb-6">
+            ✨ AI-Powered Job Application Suite
+        </div>
+        <h1 className="text-5xl md:text-7xl font-extrabold text-white tracking-tight mb-6 leading-tight">
+            Land your dream job with <br/><span className="text-transparent bg-clip-text bg-gradient-to-r from-indigo-400 to-purple-500">Precision & Speed</span>
+        </h1>
+        <p className="text-xl text-slate-400 max-w-2xl mx-auto mb-12">
+            Build ATS-friendly resumes, generate tailored cover letters, and optimize your application for any job description in seconds using our multi-model AI engine.
+        </p>
+        <div className="flex flex-wrap justify-center gap-4">
+            <button onClick={() => setTab('builder')} className="btn-gradient px-8 py-4 rounded-xl text-white font-bold text-lg shadow-lg shadow-indigo-500/25">Build Resume Now</button>
+            <button onClick={() => setTab('tailor')} className="bg-[#1e293b] hover:bg-[#334155] border border-slate-700 px-8 py-4 rounded-xl text-white font-bold text-lg transition-colors">Tailor Existing Resume</button>
+        </div>
+        
+        <div className="grid md:grid-cols-3 gap-6 mt-24 text-left">
+            {[
+                { title: 'AI Resume Builder', desc: 'Create professional resumes from scratch with AI-suggested bullet points.', icon: '📄', id: 'builder' },
+                { title: 'Cover Letter Generator', desc: 'Generate highly personalized cover letters matching the job description.', icon: '✉️', id: 'coverletter' },
+                { title: 'Resume Tailor', desc: 'Optimize your existing resume for a specific job posting to beat the ATS.', icon: '🎯', id: 'tailor' }
+            ].map(f => (
+                <div key={f.id} onClick={() => setTab(f.id)} className="bg-[#1e293b]/50 backdrop-blur-sm border border-slate-700 p-8 rounded-2xl hover:border-indigo-500/50 hover:bg-[#1e293b] cursor-pointer transition-all group">
+                    <div className="text-4xl mb-6 group-hover:scale-110 transition-transform origin-left">{f.icon}</div>
+                    <h3 className="text-xl font-bold text-white mb-3">{f.title}</h3>
+                    <p className="text-slate-400 leading-relaxed">{f.desc}</p>
+                </div>
+            ))}
+        </div>
+    </div>
+);
+
+// ── Resume Builder Page ──────────────────────────────────────────────────
+const ResumeBuilder = ({ provider, apiKey }) => {
+    const [data, setData] = useState({
+        name: '', email: '', phone: '', linkedin: '',
+        summary: '',
+        experience: [{ title: '', company: '', dates: '', desc: '' }],
+        education: [{ degree: '', school: '', dates: '' }],
+        skills: ''
+    });
+    const [loading, setLoading] = useState(false);
+    const [result, setResult] = useState(null);
+    const [selectedTemplate, setSelectedTemplate] = useState('s1');
+    const [generatingPdf, setGeneratingPdf] = useState(false);
+    const [error, setError] = useState('');
+    const [showTemplates, setShowTemplates] = useState(false);
+
+    const handleGenerate = async () => {
+        if (!data.name) { setError('Please provide at least your name.'); return; }
+        if (!apiKey) { setError(`API Key for ${PROVIDERS[provider].label} is missing.`); return; }
+        setLoading(true); setError(''); setResult(null);
+
+        const prompt = `You are an expert resume writer. Transform the following raw user data into a highly professional, ATS-optimized resume. 
+Enhance the work experience descriptions into strong, action-oriented bullet points with metrics where implied.
+
+Format STRICTLY as follows:
+Line 1: Full Name
+Line 2: Email | Phone | LinkedIn (only include what is provided)
+Line 3: blank
+Then sections with headers in ALL CAPS exactly like:
+PROFESSIONAL SUMMARY
+(Paragraph)
+
+WORK EXPERIENCE
+(Title) at (Company) | (Dates)
+- (Bullet point 1)
+- (Bullet point 2)
+
+EDUCATION
+(Degree) | (School) | (Dates)
+
+SKILLS
+(Comma separated skills)
+
+User Data:
+Name: ${data.name}
+Email: ${data.email}
+Phone: ${data.phone}
+LinkedIn: ${data.linkedin}
+Summary: ${data.summary}
+Experience: ${JSON.stringify(data.experience)}
+Education: ${JSON.stringify(data.education)}
+Skills: ${data.skills}
+
+Do NOT output markdown code blocks (\`\`\`). Just output the plain text.`;
+
+        try {
+            let generatedText = '';
+            if (provider === 'groq') {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: prompt }] })
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error?.message || "API Error");
+                generatedText = d.choices[0].message.content;
+            } else if (provider === 'gemini') {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error?.message || "API Error");
+                generatedText = d.candidates[0].content.parts[0].text;
+            } else if (provider === 'deepseek') {
+                const res = await fetch("https://api.deepseek.com/chat/completions", {
+                    method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: prompt }] })
+                });
+                const d = await res.json();
+                if (!res.ok) throw new Error(d.error?.message || "API Error");
+                generatedText = d.choices[0].message.content;
+            }
+            setResult(generatedText.replace(/```/g, '').trim());
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    
+    return (
+        <div className="max-w-7xl mx-auto px-6 py-8 animate-fade-in flex flex-col lg:flex-row gap-6 h-[calc(100vh-80px)]">
+            <div className="w-full lg:w-1/2 flex flex-col h-full bg-[#1e293b] rounded-2xl border border-slate-700 shadow-xl overflow-hidden">
+                <div className="p-4 border-b border-slate-700 bg-[#0f172a]/50">
+                    <h2 className="text-xl font-bold text-white">Resume Details</h2>
+                    <p className="text-xs text-slate-400">Fill in your info, AI will write the bullet points.</p>
+                </div>
+                <div className="p-6 overflow-y-auto custom-scroll space-y-6 flex-1">
+                    <div>
+                        <h3 className="text-sm font-bold text-indigo-400 mb-3 uppercase tracking-wider">Personal</h3>
+                        <div className="grid grid-cols-2 gap-4">
+                            <input placeholder="Full Name" value={data.name} onChange={e=>setData({...data, name: e.target.value})} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500" />
+                            <input placeholder="Email" value={data.email} onChange={e=>setData({...data, email: e.target.value})} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500" />
+                            <input placeholder="Phone" value={data.phone} onChange={e=>setData({...data, phone: e.target.value})} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500" />
+                            <input placeholder="LinkedIn / URL" value={data.linkedin} onChange={e=>setData({...data, linkedin: e.target.value})} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500" />
+                        </div>
+                    </div>
+                    <div>
+                        <h3 className="text-sm font-bold text-indigo-400 mb-3 uppercase tracking-wider">Summary</h3>
+                        <textarea placeholder="Brief overview of your career..." value={data.summary} onChange={e=>setData({...data, summary: e.target.value})} className="w-full h-20 bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500 resize-none custom-scroll" />
+                    </div>
+                    <div>
+                        <h3 className="text-sm font-bold text-indigo-400 mb-3 uppercase tracking-wider flex justify-between">Experience 
+                            <button onClick={()=>setData({...data, experience: [...data.experience, {title:'',company:'',dates:'',desc:''}]})} className="text-xs bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded hover:bg-indigo-500/30">+ Add</button>
+                        </h3>
+                        {data.experience.map((exp, i) => (
+                            <div key={i} className="mb-4 p-4 border border-slate-700 rounded-xl bg-[#0f172a]/50">
+                                <div className="grid grid-cols-2 gap-3 mb-3">
+                                    <input placeholder="Job Title" value={exp.title} onChange={e=>{let n=[...data.experience]; n[i].title=e.target.value; setData({...data, experience: n})}} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500" />
+                                    <input placeholder="Company" value={exp.company} onChange={e=>{let n=[...data.experience]; n[i].company=e.target.value; setData({...data, experience: n})}} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500" />
+                                    <input placeholder="Dates (e.g. 2020 - 2023)" value={exp.dates} onChange={e=>{let n=[...data.experience]; n[i].dates=e.target.value; setData({...data, experience: n})}} className="col-span-2 bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500" />
+                                </div>
+                                <textarea placeholder="What did you do? (AI will enhance this into bullets)" value={exp.desc} onChange={e=>{let n=[...data.experience]; n[i].desc=e.target.value; setData({...data, experience: n})}} className="w-full h-16 bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500 resize-none custom-scroll" />
+                            </div>
+                        ))}
+                    </div>
+                    <div>
+                        <h3 className="text-sm font-bold text-indigo-400 mb-3 uppercase tracking-wider flex justify-between">Education
+                            <button onClick={()=>setData({...data, education: [...data.education, {degree:'',school:'',dates:''}]})} className="text-xs bg-indigo-500/20 text-indigo-400 px-2 py-0.5 rounded hover:bg-indigo-500/30">+ Add</button>
+                        </h3>
+                        {data.education.map((edu, i) => (
+                            <div key={i} className="mb-4 grid grid-cols-2 gap-3">
+                                <input placeholder="Degree" value={edu.degree} onChange={e=>{let n=[...data.education]; n[i].degree=e.target.value; setData({...data, education: n})}} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500" />
+                                <input placeholder="School" value={edu.school} onChange={e=>{let n=[...data.education]; n[i].school=e.target.value; setData({...data, education: n})}} className="bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2 outline-none focus:border-indigo-500" />
+                            </div>
+                        ))}
+                    </div>
+                    <div>
+                        <h3 className="text-sm font-bold text-indigo-400 mb-3 uppercase tracking-wider">Skills</h3>
+                        <input placeholder="React, Node.js, Python..." value={data.skills} onChange={e=>setData({...data, skills: e.target.value})} className="w-full bg-[#0f172a] text-sm text-slate-200 border border-slate-700 rounded-lg p-2.5 outline-none focus:border-indigo-500" />
+                    </div>
+                </div>
+                <div className="p-4 border-t border-slate-700 bg-[#0f172a]/50">
+                    {error && <p className="text-red-400 text-xs mb-2">{error}</p>}
+                    <button onClick={handleGenerate} disabled={loading} className="w-full btn-gradient text-white font-bold py-3 rounded-xl flex justify-center items-center gap-2">
+                        {loading ? 'AI is Writing...' : '✨ Generate Resume with AI'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="w-full lg:w-1/2 flex flex-col h-full bg-[#1e293b] rounded-2xl border border-slate-700 shadow-xl overflow-hidden relative">
+                {!result ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-slate-500 p-8 text-center">
+                        <svg className="w-16 h-16 mb-4 opacity-50 mx-auto" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <p>Your AI-generated resume will appear here.</p>
+                    </div>
+                ) : (
+                    <>
+                        <div className="p-4 border-b border-slate-700 bg-[#0f172a]/50 flex justify-between items-center z-10">
+                            <button onClick={() => setShowTemplates(true)} className="bg-indigo-500 hover:bg-indigo-600 text-white px-6 py-2 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2 shadow-lg shadow-indigo-500/20">
+                                <span>📄 Preview & Download</span>
+                            </button>
+                        </div>
+                        <div className="flex-1 overflow-auto bg-[#0f172a] p-4 relative flex justify-center custom-scroll">
+                            <div className="w-[816px] origin-top transform scale-[0.6] sm:scale-75 md:scale-90 lg:scale-[0.55] xl:scale-75" 
+                                dangerouslySetInnerHTML={{__html: TEMPLATES.find(t=>t.id===selectedTemplate).getHTML(result, 10.5)}}>
+                            </div>
+                        </div>
+                        <div className="h-1/3 border-t border-slate-700 bg-[#0f172a] p-0 relative flex flex-col">
+                            <div className="w-full px-4 py-2 bg-[#1e293b] border-b border-slate-700 text-xs font-bold text-slate-400">RAW TEXT (EDITABLE)</div>
+                            <textarea value={result} onChange={e=>setResult(e.target.value)} className="flex-1 w-full p-4 bg-transparent text-sm text-slate-300 font-mono resize-none outline-none custom-scroll" spellCheck="false" />
+                        </div>
+                    </>
+                )}
+            </div>
+            {showTemplates && <TemplateModal resumeText={result} defaultName={data.name || 'Resume'} onClose={() => setShowTemplates(false)} />}
+        </div>
+    );
+};
+// ── Cover Letter Generator ───────────────────────────────────────────────
+const CoverLetter = ({ provider, apiKey }) => {
+    const [jd, setJd] = useState('');
+    const [file, setFile] = useState(null);
+    const [fileName, setFileName] = useState('');
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState('');
+    const [result, setResult] = useState('');
+    const [generatingPdf, setGeneratingPdf] = useState(false);
+
+    const handleFileChange = (e) => {
+        const selectedFile = e.target.files[0];
+        if (selectedFile) {
+            const ext = selectedFile.name.split('.').pop().toLowerCase();
+            if (ext !== 'pdf' && ext !== 'docx') {
+                setError('Please upload a PDF or DOCX file.');
+                setFile(null); setFileName('');
+            } else {
+                setError(''); setFile(selectedFile); setFileName(selectedFile.name);
+            }
+        }
+    };
+
+    const extractText = async (file) => {
+        const ext = file.name.split('.').pop().toLowerCase();
+        if (ext === 'pdf') {
+            const arrayBuffer = await file.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let fullText = '';
+            for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                fullText += textContent.items.map(item => item.str).join(' ') + '\n';
+            }
+            return fullText;
+        } else if (ext === 'docx') {
+            const arrayBuffer = await file.arrayBuffer();
+            const result = await mammoth.extractRawText({ arrayBuffer });
+            return result.value;
+        }
+    };
+
+    const handleGenerate = async () => {
+        if (!jd.trim() || !file) { setError('Please provide both a Job Description and a Resume.'); return; }
+        if (!apiKey) { setError(`API Key for ${PROVIDERS[provider].label} is missing.`); return; }
+        
+        setLoading(true); setError(''); setResult('');
+        try {
+            const resumeText = await extractText(file);
+            const prompt = `You are an expert career coach and copywriter. I need you to write a professional, tailored Cover Letter for a job application.
+Job Description:
+${jd}
+
+My Resume Text:
+${resumeText}
+
+Write a compelling 3-4 paragraph cover letter. Do not include placeholders like [Your Name] if the information is available in the resume, use the real information. If not available, leave a generic sign-off. Format the response as clean plain text with paragraphs separated by blank lines. Do not add any introductory chat.`;
+
+            let generatedText = '';
+            
+            if (provider === 'groq') {
+                const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+                    method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: "llama-3.3-70b-versatile", messages: [{ role: "user", content: prompt }], temperature: 0.7 })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error?.message || "Groq API error");
+                generatedText = data.choices[0].message.content;
+            } else if (provider === 'gemini') {
+                const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`, {
+                    method: "POST", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error?.message || "Gemini API error");
+                generatedText = data.candidates[0].content.parts[0].text;
+            } else if (provider === 'deepseek') {
+                const res = await fetch("https://api.deepseek.com/chat/completions", {
+                    method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+                    body: JSON.stringify({ model: "deepseek-chat", messages: [{ role: "user", content: prompt }], temperature: 0.7 })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error?.message || "DeepSeek API error");
+                generatedText = data.choices[0].message.content;
+            }
+            
+            setResult(generatedText.trim());
+        } catch (err) {
+            console.error(err);
+            setError(err.message || 'An error occurred during generation.');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const downloadPDF = () => {
+        setGeneratingPdf(true);
+        const tempDiv = document.createElement('div');
+        tempDiv.innerHTML = `<div style="font-family: 'Times New Roman', Times, serif; font-size: 11pt; color: #111; padding: 60px; line-height: 1.6; background: white; white-space: pre-wrap;">${result}</div>`;
+        tempDiv.style.cssText = `position:absolute;top:0;z-index:-9999;left:0;width:816px;background:white;box-sizing:border-box;`;
+        document.body.appendChild(tempDiv);
+        
+        setTimeout(() => {
+            html2pdf().set({
+                margin: 0, filename: 'Cover_Letter.pdf', image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+                jsPDF: { unit: 'in', format: 'letter', orientation: 'portrait' }
+            }).from(tempDiv).save().then(() => {
+                document.body.removeChild(tempDiv);
+                setGeneratingPdf(false);
+            });
+        }, 100);
+    };
+
+    return (
+        <div className="max-w-6xl mx-auto px-6 py-8 animate-fade-in flex flex-col md:flex-row gap-6">
+            <div className="w-full md:w-5/12 flex flex-col gap-5">
+                <div className="glass p-6 rounded-2xl">
+                    <h2 className="text-xl font-bold text-white mb-1">Cover Letter Generator</h2>
+                    <p className="text-sm text-slate-400 mb-6">Create a tailored cover letter in seconds.</p>
+                    
+                    <div className="mb-5">
+                        <label className="block text-sm font-medium text-slate-300 mb-2">1. Upload Resume (PDF/DOCX)</label>
+                        <div className="relative">
+                            <input type="file" accept=".pdf,.docx" onChange={handleFileChange} className="hidden" id="cl-file-upload" />
+                            <label htmlFor="cl-file-upload" className="flex items-center justify-center w-full px-4 py-4 border-2 border-dashed border-slate-600 rounded-xl cursor-pointer hover:border-indigo-500 hover:bg-indigo-500/5 transition-all group">
+                                <div className="text-center">
+                                    <svg className="mx-auto h-8 w-8 text-slate-400 group-hover:text-indigo-400 mb-2 transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" /></svg>
+                                    <span className="text-sm text-slate-300 font-medium group-hover:text-indigo-300">{fileName || 'Click to browse or drag & drop'}</span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div className="mb-6">
+                        <label className="block text-sm font-medium text-slate-300 mb-2">2. Paste Job Description</label>
+                        <textarea value={jd} onChange={(e) => setJd(e.target.value)}
+                            className="w-full h-48 bg-[#0f172a] text-slate-200 border border-slate-700 rounded-xl p-4 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none resize-none transition-all custom-scroll text-sm"
+                            placeholder="Paste the target job description here..." />
+                    </div>
+
+                    {error && <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-400 rounded-lg text-sm mb-4">{error}</div>}
+
+                    <button onClick={handleGenerate} disabled={loading}
+                        className="w-full btn-gradient text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-indigo-500/20 flex items-center justify-center gap-2 disabled:opacity-70 disabled:cursor-not-allowed">
+                        {loading ? <><svg className="animate-spin h-5 w-5 text-white" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" fill="none"/><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"/></svg> Generating...</> : 'Generate Cover Letter'}
+                    </button>
+                </div>
+            </div>
+
+            <div className="w-full md:w-7/12 flex flex-col h-[calc(100vh-120px)]">
+                {result ? (
+                    <div className="glass rounded-2xl flex flex-col h-full overflow-hidden border border-slate-700 shadow-2xl relative">
+                        <div className="bg-[#1e293b] px-4 py-3 border-b border-slate-700 flex justify-between items-center z-10 shadow-sm">
+                            <span className="text-sm font-bold text-white flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-emerald-500"></div> AI Generated</span>
+                            <button onClick={downloadPDF} disabled={generatingPdf} className="bg-indigo-500 hover:bg-indigo-600 text-white px-4 py-1.5 rounded-lg text-sm font-semibold transition-colors flex items-center gap-2">
+                                {generatingPdf ? 'Saving...' : 'Download PDF'}
+                            </button>
+                        </div>
+                        <div className="flex-1 p-6 overflow-y-auto custom-scroll bg-[#0f172a]">
+                            <textarea 
+                                className="w-full h-full bg-transparent text-slate-200 outline-none resize-none font-serif text-base leading-relaxed"
+                                value={result}
+                                onChange={(e) => setResult(e.target.value)}
+                                spellCheck="false"
+                            />
+                        </div>
+                    </div>
+                ) : (
+                    <div className="glass rounded-2xl flex items-center justify-center h-full border border-slate-700/50">
+                        <div className="text-center opacity-40 p-8">
+                            <svg className="w-16 h-16 mx-auto mb-4 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                            <p className="text-lg font-medium text-slate-300">Your cover letter will appear here</p>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+// ── Main App Container ───────────────────────────────────────────────────
+const App = () => {
+    const [currentTab, setCurrentTab] = useState('home');
+    const [provider, setProvider] = useState('groq');
+
+    return (
+        <div className="min-h-screen bg-[#0f172a] text-slate-200 font-sans flex flex-col">
+            <Header currentTab={currentTab} setTab={setCurrentTab} provider={provider} setProvider={setProvider} />
+            <main className="flex-1">
+                {currentTab === 'home' && <Home setTab={setCurrentTab} />}
+                {currentTab === 'builder' && <ResumeBuilder provider={provider} apiKey={KEYS[provider]} />}
+                {currentTab === 'coverletter' && <CoverLetter provider={provider} apiKey={KEYS[provider]} />}
+                {currentTab === 'tailor' && <TailorResume globalProvider={provider} globalApiKey={KEYS[provider]} />}
+            </main>
+        </div>
+    );
+};
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
